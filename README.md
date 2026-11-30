@@ -1,3 +1,5 @@
+![spike-sh](assets/repo_header.png)
+
 # spike-sh
 
 Async Rust client for the [Spike.sh](https://spike.sh) incident API. It triggers an incident, acknowledges it, resolves it, and reads its state and activity log.
