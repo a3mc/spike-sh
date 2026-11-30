@@ -1,9 +1,10 @@
 name: ci
 
+# Runs when a version tag is pushed. The `tag` job refuses a tag that is not
+# on `main` or does not match the crate version; the other jobs wait for it.
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
 
 env:
   CARGO_TERM_COLOR: always
@@ -13,7 +14,21 @@ env:
   RUST_MSRV: "1.88"
 
 jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: tag matches the crate version
+        run: |
+          version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' crates/spike-sh/Cargo.toml)"
+          test "$GITHUB_REF_NAME" = "v$version"
+
   gate:
+    needs: tag
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +51,7 @@ jobs:
         run: cargo build --release --locked
 
   msrv:
+    needs: tag
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
