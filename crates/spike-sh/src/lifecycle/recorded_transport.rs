@@ -1,8 +1,9 @@
 //! Transport double for tests of the lifecycle area.
 //!
-//! Returns one fixed reply and records every request it receives.
+//! Returns its fixed replies in order and records every request it receives.
 //! Depends on `domain`.
 
+use std::collections::VecDeque;
 use std::future::{self, Future};
 use std::sync::{Mutex, PoisonError};
 
@@ -10,9 +11,9 @@ use crate::domain::{ApiRequest, Error, ResponseBody, Transport};
 
 type Reply = Result<ResponseBody, Error>;
 
-/// Answers the first request with its reply and later ones with `Error::Connection`.
+/// Answers requests with its replies in order and later ones with `Error::Connection`.
 pub struct RecordedTransport {
-    reply: Mutex<Option<Reply>>,
+    replies: Mutex<VecDeque<Reply>>,
     requests: Mutex<Vec<ApiRequest>>,
 }
 
@@ -27,11 +28,30 @@ impl RecordedTransport {
         Self::with_reply(Err(error))
     }
 
+    /// A transport that answers the first request with `reply` and the second with `then`.
+    pub fn replying_then(reply: &str, then: Reply) -> Self {
+        let transport = Self::replying(reply);
+        transport
+            .replies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(then);
+        transport
+    }
+
     fn with_reply(reply: Reply) -> Self {
         Self {
-            reply: Mutex::new(Some(reply)),
+            replies: Mutex::new(VecDeque::from([reply])),
             requests: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Every request received, in order.
+    pub fn requests(&self) -> Vec<ApiRequest> {
+        self.requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// The single request received; panics when the count differs from one.
@@ -49,10 +69,10 @@ impl Transport for RecordedTransport {
             .unwrap_or_else(PoisonError::into_inner)
             .push(request);
         let reply = self
-            .reply
+            .replies
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .take()
+            .pop_front()
             .unwrap_or(Err(Error::Connection));
         future::ready(reply)
     }

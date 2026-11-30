@@ -47,8 +47,10 @@ async fn page() -> Result<(), Box<dyn std::error::Error>> {
 - **Runtime.** Tokio 1.x with the IO and time drivers. A call outside a Tokio runtime returns `Error::NoRuntime`.
 - **Timeouts.** 10 s per attempt and 3 s to connect by default, set through `ClientConfig`.
 - **Retries.** At most 4 attempts by default, with exponential backoff and jitter. Reads are repeated after any transient failure. A trigger, acknowledge, or resolve is repeated only after a connect failure or HTTP 429, when the API cannot have processed it.
-- **Uncertain writes.** A write whose response was lost returns `Error::ResponseLost`. A write the API accepted with an unreadable response returns `Error::AcceptedUnreadable`. In both cases the write may have been applied: read the incident before repeating it.
-- **No silent no-ops.** `TriggerOutcome::NotCreated` and `Error::NoChange` are returned only when the response states them.
+- **Uncertain writes.** A write whose response was lost returns `Error::ResponseLost`. A write the API accepted with an unreadable response returns `Error::AcceptedUnreadable`. In both cases the write may have been applied.
+    - Acknowledge or resolve: read the incident, then repeat the call when its state is not the one requested.
+    - Trigger: `ResponseLost` carries no incident identifier. Trigger again with the same title. Spike.sh documents that a title matching an open incident on the integration is attached to that incident; the call then returns `TriggerOutcome::JoinedOpenIncident` with the incident.
+- **No silent no-ops.** `TriggerOutcome::NotCreated` is returned only when the response states it. An acknowledge or resolve that changed nothing reads the incident: `Error::NoChange { status }` carries the state found, and an identifier the API does not know returns `Error::NotFound`.
 - **Bounded responses.** A response over 4 MiB returns `Error::ResponseTooLarge`.
 - **Titles.** The phone call reads the service name, the integration name, and the incident title through text-to-speech. `SpokenTitle` accepts ASCII letters, digits, and single spaces, up to 80 bytes, so the title is read as words.
 - **Delivery.** The activity log reports an alert as `sent` when Spike.sh dispatched it. That is not proof that it reached a person. An acknowledgement by a member is.

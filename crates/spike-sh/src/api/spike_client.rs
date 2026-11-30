@@ -68,6 +68,13 @@ impl SpikeClient {
     /// Once it may have reached the API, a failure is reported as
     /// `Error::ResponseLost`, and an unreadable success response as
     /// `Error::AcceptedUnreadable`; in both cases an incident may be open.
+    ///
+    /// `Error::ResponseLost` carries no incident identifier. To make sure a
+    /// responder is paged, call `trigger` again with the same title. Spike.sh
+    /// documents that a title matching an open incident on the integration
+    /// is attached to it, reported here as
+    /// [`TriggerOutcome::JoinedOpenIncident`]; the returned incident is the
+    /// one to acknowledge or resolve later.
     pub async fn trigger(
         &self,
         token: &IntegrationToken,
@@ -76,14 +83,25 @@ impl SpikeClient {
         lifecycle::trigger(&self.transport, &self.team, token, alert).await
     }
 
-    /// Acknowledges an incident. `Error::NoChange` when it was not in the triggered state.
+    /// Acknowledges an incident.
+    ///
+    /// `Error::NoChange` when the incident exists and nothing changed; its
+    /// `status` is the state read back, `Acknowledged` or `Resolved` for an
+    /// incident that needs no acknowledgement. `Error::NotFound` when the
+    /// API does not know the identifier. Both cost one extra read request.
     ///
     /// Repeated on the same terms as [`trigger`](Self::trigger).
     pub async fn acknowledge(&self, id: &IncidentId) -> Result<Incident, Error> {
         lifecycle::acknowledge(&self.transport, &self.team, id).await
     }
 
-    /// Resolves an incident. `Error::NoChange` when it was already resolved.
+    /// Resolves an incident.
+    ///
+    /// `Error::NoChange` when the incident exists and nothing changed; the
+    /// incident is resolved only when its `status` is `Resolved`.
+    /// `Error::NotFound` when the API does not know the identifier: nothing
+    /// was resolved, and an incident under another identifier keeps paging.
+    /// Both cost one extra read request.
     ///
     /// Repeated on the same terms as [`trigger`](Self::trigger).
     pub async fn resolve(&self, id: &IncidentId) -> Result<Incident, Error> {

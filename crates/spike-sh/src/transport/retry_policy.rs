@@ -121,7 +121,7 @@ mod tests {
         assert!(policy.delay_before_retry(3, &Error::Timeout).is_some());
         assert_eq!(policy.delay_before_retry(4, &Error::Timeout), None);
         assert_eq!(policy.delay_before_retry(1, &Error::Unauthorized), None);
-        assert_eq!(policy.delay_before_retry(1, &Error::NoChange), None);
+        assert_eq!(policy.delay_before_retry(1, &Error::NotFound), None);
         assert_eq!(
             RetryPolicy::single_attempt().delay_before_retry(1, &Error::Timeout),
             None

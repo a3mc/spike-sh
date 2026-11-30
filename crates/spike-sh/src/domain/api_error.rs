@@ -2,11 +2,12 @@
 //!
 //! Owns the error type every operation returns. Variants carry status codes,
 //! limits, and incident identifiers only: no URL, header, request body, or
-//! response body. Depends on `incident_id`.
+//! response body. Depends on `incident_id` and `incident_status`.
 
 use std::time::Duration;
 
 use super::incident_id::IncidentId;
+use super::incident_status::IncidentStatus;
 
 /// Why an operation against the Spike.sh API failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -32,6 +33,10 @@ pub enum Error {
     #[error("operation is not permitted (HTTP 403)")]
     Forbidden,
     /// HTTP 404, or a success response that carries no record.
+    ///
+    /// On acknowledge or resolve: the API accepted the request, changed
+    /// nothing, and does not know the identifier. No incident was
+    /// acknowledged or resolved.
     #[error("not found")]
     NotFound,
     /// HTTP 429.
@@ -62,8 +67,9 @@ pub enum Error {
     ///
     /// The API accepted the request and the write may have been applied: an
     /// incident may be open and paging, or the state change may be in effect.
-    /// Read the incident before repeating the write. `incident` is the
-    /// counter-form identifier from the response when it could be read.
+    /// When `incident` is present, read that incident before repeating the
+    /// write. A trigger without it is handled like [`Error::ResponseLost`].
+    /// `incident` is the counter-form identifier when it could be read.
     #[error("the API accepted the write, but its response could not be read")]
     AcceptedUnreadable {
         /// Incident the response named, when its identifier was readable.
@@ -72,8 +78,10 @@ pub enum Error {
     /// A write request (trigger, acknowledge, resolve) was sent, but no
     /// response confirmed its outcome; the write may have been applied.
     ///
-    /// A write is not retried once it may have reached the API. Read the
-    /// incident before repeating the write. `status` is the HTTP status when
+    /// A write is not retried once it may have reached the API. After an
+    /// acknowledge or resolve, read the incident before repeating the write.
+    /// After a trigger there is no identifier to read: repeat the trigger
+    /// with the same title, see `SpikeClient::trigger`. `status` is the HTTP status when
     /// one arrived: a 2xx means the API accepted the request and the body was
     /// lost; a 5xx came from the API or a gateway in front of it. `None`
     /// means the exchange broke after the request was sent and before any
@@ -91,11 +99,17 @@ pub enum Error {
         /// Upper bound in bytes.
         max_bytes: usize,
     },
-    /// HTTP 2xx, but the response lists no incident as changed.
+    /// HTTP 2xx on acknowledge or resolve, the response lists no incident as
+    /// changed, and a follow-up read found the incident.
     ///
-    /// Observed when the incident is already in the requested state.
+    /// `status` is the state that read returned. The request is complete only
+    /// when `status` is the state it asked for, or a later one. An identifier
+    /// the API does not know is [`Error::NotFound`], never this variant.
     #[error("the API accepted the request but changed no incident")]
-    NoChange,
+    NoChange {
+        /// State of the incident after the request.
+        status: IncidentStatus,
+    },
     /// Team discovery found a number of teams other than one.
     #[error("the key gives access to {count} teams; select one explicitly")]
     AmbiguousTeam {
@@ -140,7 +154,12 @@ mod tests {
         assert!(!Error::Unauthorized.is_retryable());
         assert!(!Error::NotFound.is_retryable());
         assert!(!Error::Rejected { status: 422 }.is_retryable());
-        assert!(!Error::NoChange.is_retryable());
+        assert!(
+            !Error::NoChange {
+                status: IncidentStatus::Resolved
+            }
+            .is_retryable()
+        );
         assert!(!Error::Decode.is_retryable());
         assert!(!Error::AcceptedUnreadable { incident: None }.is_retryable());
         assert!(!Error::ResponseLost { status: None }.is_retryable());

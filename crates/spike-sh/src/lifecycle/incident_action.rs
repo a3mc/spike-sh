@@ -1,16 +1,19 @@
 //! Acknowledging and resolving an incident.
 //!
 //! Owns the `POST /incidents/acknowledge` and `POST /incidents/resolve`
-//! exchange. The API answers HTTP 200 with an empty list when the incident
-//! is already in the requested state or does not exist; that case is
-//! reported as `Error::NoChange`. A response without the list, or with a
-//! listed record that names no incident, is `Error::AcceptedUnreadable`; so
-//! is a changed record that does not decode. Depends on `domain`,
+//! exchange. The API answers HTTP 200 with an empty list both when the
+//! incident is already in the requested state and when it does not exist.
+//! The two are told apart by reading the incident: `Error::NoChange` carries
+//! the state read, an unknown identifier is `Error::NotFound`. A response
+//! without the list, or with a listed record that names no incident, is
+//! `Error::AcceptedUnreadable`; so is a changed record that does not decode,
+//! and a failed follow-up read. Depends on `domain`, `incident_query`,
 //! `incident_ref`, `json_body`, and `wire`.
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use super::incident_query;
 use super::incident_ref::IncidentRef;
 use super::json_body;
 use super::wire::{IncidentRecord, Lenient};
@@ -69,9 +72,9 @@ async fn change<T: Transport>(
         .enumerate()
         .find(|(_, reference)| reference.matches(id))
     else {
-        // `NoChange` needs evidence: every listed record names another incident.
+        // "Nothing changed" needs evidence: every listed record names another incident.
         return Err(if references.iter().all(IncidentRef::is_identified) {
-            Error::NoChange
+            unchanged(transport, team, id).await
         } else {
             Error::AcceptedUnreadable { incident: None }
         });
@@ -87,6 +90,25 @@ async fn change<T: Transport>(
         .ok_or_else(|| Error::AcceptedUnreadable {
             incident: Some(reference.counter_id().unwrap_or_else(|| id.clone())),
         })
+}
+
+/// Error for an accepted request that changed nothing.
+///
+/// The response is the same for an incident already in the requested state
+/// and for an identifier the API does not know, so the incident is read.
+async fn unchanged<T: Transport>(transport: &T, team: &TeamId, id: &IncidentId) -> Error {
+    match incident_query::incident(transport, team, id).await {
+        Ok(incident) => Error::NoChange {
+            status: incident.status(),
+        },
+        Err(Error::NotFound) => Error::NotFound,
+        Err(error) => {
+            tracing::warn!(%error, "read after an unchanged acknowledge or resolve failed");
+            Error::AcceptedUnreadable {
+                incident: Some(id.clone()),
+            }
+        }
+    }
 }
 
 /// Elements of `incidents.incidents`, each decoded as `T`.
@@ -105,7 +127,7 @@ fn listed<T: DeserializeOwned>(body: &[u8]) -> Result<Vec<T>, Error> {
 mod tests {
     use super::super::recorded_transport::RecordedTransport;
     use super::*;
-    use crate::domain::IncidentStatus;
+    use crate::domain::{HttpMethod, IncidentStatus, ResponseBody};
 
     const TEAM: &str = "0123456789abcdef01234567";
 
@@ -140,17 +162,74 @@ mod tests {
         assert_eq!(transport.only_request().path(), "/incidents/acknowledge");
     }
 
+    const EMPTY_LIST: &str = r#"{"success":true,"incidents":{"incidents":[],"skipped":[]}}"#;
+
+    fn read_reply(body: &str) -> ResponseBody {
+        body.as_bytes().to_vec().into()
+    }
+
     #[tokio::test]
-    async fn list_without_the_incident_is_no_change() {
+    async fn list_without_the_incident_is_no_change_with_the_state_read() {
         for reply in [
-            r#"{"success":true,"incidents":{"incidents":[],"skipped":[]}}"#,
+            EMPTY_LIST,
             r#"{"success":true,"incidents":{"incidents":[{"counterId":"ops-2","status":"RES"}]}}"#,
         ] {
-            let transport = RecordedTransport::replying(reply);
+            let read = Ok(read_reply(
+                r#"{"incident":{"counterId":"ops-1","status":"RES"}}"#,
+            ));
+            let transport = RecordedTransport::replying_then(reply, read);
             assert_eq!(
                 resolve(&transport, &team(), &id()).await,
-                Err(Error::NoChange),
+                Err(Error::NoChange {
+                    status: IncidentStatus::Resolved
+                }),
                 "{reply}"
+            );
+            let requests = transport.requests();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(requests[1].method(), HttpMethod::Get);
+            assert_eq!(requests[1].path(), "/incidents/ops-1");
+        }
+    }
+
+    #[tokio::test]
+    async fn no_change_reports_a_state_other_than_the_requested_one() {
+        let read = Ok(read_reply(
+            r#"{"incident":{"counterId":"ops-1","status":"NACK"}}"#,
+        ));
+        let transport = RecordedTransport::replying_then(EMPTY_LIST, read);
+        assert_eq!(
+            resolve(&transport, &team(), &id()).await,
+            Err(Error::NoChange {
+                status: IncidentStatus::Triggered
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_incident_is_not_found_and_never_no_change() {
+        for read in [Ok(read_reply(r#"{"incident":null}"#)), Err(Error::NotFound)] {
+            let transport = RecordedTransport::replying_then(EMPTY_LIST, read);
+            assert_eq!(
+                resolve(&transport, &team(), &id()).await,
+                Err(Error::NotFound)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_read_after_an_empty_list_is_accepted_unreadable() {
+        for read in [
+            Err(Error::Timeout),
+            Err(Error::Server { status: 502 }),
+            Ok(read_reply("not json")),
+        ] {
+            let transport = RecordedTransport::replying_then(EMPTY_LIST, read);
+            assert_eq!(
+                acknowledge(&transport, &team(), &id()).await,
+                Err(Error::AcceptedUnreadable {
+                    incident: Some(id())
+                })
             );
         }
     }

@@ -27,7 +27,7 @@ Dependency direction: `api -> lifecycle -> domain`, and `transport -> domain`. `
 | `src/lifecycle/mod.rs` | Module tree and re-exports of the service area | contain logic |
 | `src/lifecycle/json_body.rs` | JSON encode and decode with mapping to `Error`; an unreadable write response is `Error::AcceptedUnreadable` | return the serializer's message |
 | `src/lifecycle/incident_trigger.rs` | `POST /incidents/create`: body and outcome interpretation | send any field beyond token, title, priority, severity; report `NotCreated` without the `isSuppressed` flag |
-| `src/lifecycle/incident_action.rs` | `POST /incidents/acknowledge` and `/incidents/resolve`; a change list without the incident is `Error::NoChange` | treat HTTP 200 as proof of a state change; report `NoChange` without a change list |
+| `src/lifecycle/incident_action.rs` | `POST /incidents/acknowledge` and `/incidents/resolve`; a change list without the incident is followed by a read: `Error::NoChange` with the state, or `Error::NotFound` | treat HTTP 200 as proof of a state change; report `NoChange` for an identifier the API does not know |
 | `src/lifecycle/incident_ref.rs` | `IncidentRef`: `counterId` and `_id` of a record in a write response | decide an operation's outcome |
 | `src/lifecycle/incident_query.rs` | `GET /incidents/{id}` and its activity log | |
 | `src/lifecycle/team_lookup.rs` | `GET /teams/get-all-teams`; selects the team when exactly one exists | guess between several teams, keep the team name |
@@ -72,7 +72,7 @@ Security constraints that apply to every area:
 - Credentials and webhook tokens never appear in `Debug`, `Display`, error messages, or logs.
 - Request bodies contain only fields the caller set explicitly; no host, environment, or process data is added.
 - Every request has a timeout; retries are bounded. A write is repeated only after a connect failure or HTTP 429.
-- `NotCreated` and `NoChange` are reported only when the response states them; any other write response is `Error::AcceptedUnreadable`.
+- `NotCreated` is reported only when the response states it. `NoChange` is reported only after a read found the incident, and carries its state; an unknown identifier is `NotFound`. Any other write response is `Error::AcceptedUnreadable`.
 - Responses are decoded only by the private wire structs in `lifecycle/wire`, which read only the fields the crate uses. No public type implements a serde trait. Member names, emails, and phone numbers in responses are dropped at that boundary.
 - Wiped on drop: `ApiKey`, `IntegrationToken`, the request body, the `x-api-key` header value, and the response buffer. Not wiped: the internal buffers of hyper, rustls, and serde_json.
 - Tests, fixtures, and examples use synthetic identifiers and opaque incident titles. No identifier, token, or name from a real account is committed.
