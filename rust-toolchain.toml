@@ -1,0 +1,7 @@
+# Development toolchain: formatter, lints, and the CI gate run on this
+# version (see .github/workflows/ci.yml). Bump both together. The minimum
+# supported version is `rust-version` in Cargo.toml.
+[toolchain]
+channel    = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile    = "minimal"

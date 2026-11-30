@@ -1,0 +1,27 @@
+# Keep in sync with [workspace.package] rust-version.
+msrv = "1.88"
+
+cognitive-complexity-threshold = 20
+too-many-arguments-threshold   = 6
+too-many-lines-threshold       = 100
+type-complexity-threshold      = 150
+enum-variant-size-threshold    = 200
+max-struct-bools               = 8
+
+avoid-breaking-exported-api = true
+
+# Duplicates `multiple_crate_versions` reports in reqwest's tree, read from
+# `cargo metadata` (all targets, features unified); no version choice in
+# this workspace removes them. Any other duplicate fails the gate.
+#   getrandom   0.2 via rustls-webpki -> ring; 0.4 via aws-lc-sys (build) -> cmake -> cc -> jobserver
+#   syn         2.x via rustls-platform-verifier -> jni -> jni-macros (Android); 3.x via url -> idna -> displaydoc
+#   windows-sys 0.52 via ring (Windows aarch64); 0.61 via tokio -> mio (Windows)
+allowed-duplicate-crates = ["getrandom", "syn", "windows-sys"]
+
+# Tests are exempt from the panic-free policy.
+allow-unwrap-in-tests           = true
+allow-expect-in-tests           = true
+allow-panic-in-tests            = true
+allow-indexing-slicing-in-tests = true
+allow-dbg-in-tests              = true
+allow-print-in-tests            = true

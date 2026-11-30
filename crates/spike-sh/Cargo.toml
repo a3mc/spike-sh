@@ -1,0 +1,44 @@
+[package]
+name        = "spike-sh"
+version     = "0.1.0"
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+authors     = ["Matsuro Hadouken <matsuro-hadouken@protonmail.com>"]
+description = "Async client for the Spike.sh incident API: trigger, acknowledge, resolve, and query incidents."
+keywords    = ["spike", "incident", "alerting", "on-call", "monitoring"]
+categories  = ["api-bindings", "asynchronous"]
+readme      = "../../README.md"
+repository  = "https://github.com/a3mc/spike-sh"
+
+[lints]
+workspace = true
+
+# Caret requirements with the audited version as the floor; `Cargo.lock` pins the versions CI builds.
+# Default features off, one purpose comment and one audit date per dependency.
+[dependencies]
+# Hands reqwest the header value and request body as wiped buffers instead of copies. Already in reqwest's tree.
+bytes      = { version = "1.12.2", default-features = false }                                # audited 2026-11-29 [✓]
+# Jitter for retry backoff; `std` for the thread-local generator. No transitive dependencies.
+fastrand   = { version = "2.5.0", default-features = false, features = ["std"] }             # audited 2026-11-28 [✓]
+# HTTPS client. `rustls` only: TLS through aws-lc-rs (builds C code) and the OS trust store; no OpenSSL,
+# cookies, or compression.
+reqwest    = { version = "0.13.5", default-features = false, features = ["rustls"] }         # audited 2026-11-28 [✓]
+# Serialize and Deserialize derives for wire types; `std` for String support.
+serde      = { version = "1.0.229", default-features = false, features = ["std", "derive"] } # audited 2026-11-28 [✓]
+# JSON encoding of request bodies and decoding of responses.
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }           # audited 2026-11-28 [✓]
+# Derive macros for typed error enums.
+thiserror  = { version = "2.0.21", default-features = false }                                # audited 2026-11-28 [✓]
+# Sleep between retry attempts (`time`); runtime presence check (`rt`).
+tokio      = { version = "1.54.1", default-features = false, features = ["rt", "time"] }     # audited 2026-11-28 [✓]
+# Structured log events for retries and failed requests; `std` only, no attribute macros.
+tracing    = { version = "0.1.44", default-features = false, features = ["std"] }            # audited 2026-11-28 [✓]
+# Wipes credentials from memory on drop; `alloc` for String support.
+zeroize    = { version = "1.9.2", default-features = false, features = ["alloc"] }           # audited 2026-11-28 [✓]
+
+[dev-dependencies]
+# Test runtime and `#[tokio::test]`.
+tokio    = { version = "1.54.1", default-features = false, features = ["macros", "rt", "time"] }  # audited 2026-11-28 [✓]
+# Local HTTP server for transport tests; no request leaves the machine.
+wiremock = { version = "0.6.5", default-features = false }                                        # audited 2026-11-28 [✓]
