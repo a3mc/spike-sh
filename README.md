@@ -1,4 +1,4 @@
-![spike-sh](assets/repo_header.png)
+![spike-sh](https://raw.githubusercontent.com/a3mc/spike-sh/main/assets/repo_header.png)
 
 # spike-sh
 
