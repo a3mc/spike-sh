@@ -1,9 +1,11 @@
-![spike-sh](https://raw.githubusercontent.com/a3mc/spike-sh/main/assets/repo_header.png)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/a3mc/spike-sh/main/assets/repo_header.png" alt="spike-sh">
+</p>
 
-[![crates.io](https://img.shields.io/crates/v/spike-sh.svg)](https://crates.io/crates/spike-sh)
-[![docs.rs](https://docs.rs/spike-sh/badge.svg)](https://docs.rs/spike-sh)
-
-# spike-sh
+<p align="center">
+  <a href="https://crates.io/crates/spike-sh"><img src="https://img.shields.io/crates/v/spike-sh.svg" alt="crates.io"></a>
+  <a href="https://docs.rs/spike-sh"><img src="https://docs.rs/spike-sh/badge.svg" alt="docs.rs"></a>
+</p>
 
 Async Rust client for the [Spike.sh](https://spike.sh) incident API. It triggers an incident, acknowledges it, resolves it, and reads its state and activity log.
 
